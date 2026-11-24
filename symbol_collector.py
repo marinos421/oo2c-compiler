@@ -13,7 +13,16 @@ class SymbolCollector(oosListener):
 
         # Keep scopes for semantic analysis later
         self.class_scopes = {}
+        self.class_parents = {}
         self.method_scopes = {}
+
+        # Support multiple constructors per class.
+        self.constructor_scopes = {}
+
+        # Associate each constructor parse-tree node
+        # with its own scope.
+        self.constructor_context_scopes = {}
+
 
     def add_symbol(self, name, kind, type_name, ctx):
         symbol = Symbol(
@@ -35,6 +44,7 @@ class SymbolCollector(oosListener):
 
     def enterClass_def(self, ctx):
         name = ctx.class_name(0).getText()
+        self.class_parents[name] = [parent.getText() for parent in ctx.class_name()[1:]]
 
         self.add_symbol(name, "class", name, ctx)
 
@@ -65,14 +75,36 @@ class SymbolCollector(oosListener):
     # Constructors
     # --------------------------
 
+
     def enterConstructor_def(self, ctx):
         name = "__init__"
 
-        self.add_symbol(
-            name, "constructor", self.current_class, ctx
+        # Register the constructor symbol only once.
+        # Additional constructors are stored separately.
+        class_scope = self.class_scopes[self.current_class]
+
+        if name not in class_scope.symbols:
+            self.add_symbol(
+                name, "constructor", self.current_class, ctx
+            )
+
+        # Create a distinct scope for each constructor.
+        self.enter_method_scope(name, ctx, register=False)
+
+        scope = self.table.current_scope
+
+        self.constructor_scopes.setdefault(
+            self.current_class, []
+        ).append(scope)
+
+        self.constructor_context_scopes[ctx] = scope
+
+        # Preserve compatibility with the existing tests
+        # that expect the first constructor in method_scopes.
+        self.method_scopes.setdefault(
+            (self.current_class, name), scope
         )
 
-        self.enter_method_scope(name, ctx)
 
     def exitConstructor_def(self, ctx):
         self.table.exit_scope()
@@ -102,12 +134,14 @@ class SymbolCollector(oosListener):
     def exitMethod_main_def(self, ctx):
         self.table.exit_scope()
 
-    def enter_method_scope(self, name, ctx):
+
+    def enter_method_scope(self, name, ctx, register=True):
         self.table.enter_scope(name)
 
-        self.method_scopes[
-            (self.current_class, name)
-        ] = self.table.current_scope
+        if register:
+            self.method_scopes[
+                (self.current_class, name)
+            ] = self.table.current_scope
 
         # Implicit self parameter
         self.add_symbol(
@@ -127,6 +161,7 @@ class SymbolCollector(oosListener):
                     type_ctx.getText(),
                     ctx
                 )
+
 
     # --------------------------
     # Variable declarations

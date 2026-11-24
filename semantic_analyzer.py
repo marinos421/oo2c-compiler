@@ -75,7 +75,7 @@ class SemanticAnalyzer(oosListener):
             ctx.class_name().getText(),
             ctx.start.line
         )
-        self.enter_method_scope("__init__")
+        self.current_scope = self.collector.constructor_context_scopes[ctx]
 
     def exitConstructor_def(self, ctx):
         self.exit_method_scope()
@@ -136,9 +136,25 @@ class SemanticAnalyzer(oosListener):
 
     def enterAssign_target(self, ctx):
         self.check_identifier_usage(ctx)
-        
-    
-    
+
+
+    def resolve_method_owner(self, class_name, method_name, visited=None):
+        visited = set() if visited is None else visited
+        if class_name in visited:
+            return None
+        visited.add(class_name)
+        scope = self.collector.class_scopes.get(class_name)
+        if scope is None:
+            return None
+        symbol = scope.symbols.get(method_name)
+        if symbol is not None and symbol.kind == "method":
+            return class_name
+        for parent in self.collector.class_parents.get(class_name, []):
+            owner = self.resolve_method_owner(parent, method_name, visited)
+            if owner is not None:
+                return owner
+        return None
+
     def enterObject_method_call(self, ctx):
         # Example: obj.calculate(10)
         # Check that the receiver is a class object.
@@ -172,18 +188,14 @@ class SemanticAnalyzer(oosListener):
                 f"expected an object, got int"
             )
             return
-        
-        
+
+
         # Find the receiver's class.
         class_name = symbol.type_name
-        class_scope = self.collector.class_scopes.get(class_name)
-
-        if class_scope is None:
-            return
-
-        # Find the requested method.
         method_name = ctx.func_call().ID().getText()
-        method_symbol = class_scope.symbols.get(method_name)
+        owner = self.resolve_method_owner(class_name, method_name)
+        method_symbol = (self.collector.class_scopes[owner].symbols[method_name]
+                         if owner is not None else None)
 
         if method_symbol is None or method_symbol.kind != "method":
             self.errors.append(
@@ -192,11 +204,11 @@ class SemanticAnalyzer(oosListener):
                 f"in class '{class_name}'"
             )
             return
-        
-        
+
+
         # Get the declared parameters of the method.
         method_scope = self.collector.method_scopes.get(
-            (class_name, method_name)
+            (owner, method_name)
         )
 
         if method_scope is None:
@@ -222,7 +234,7 @@ class SemanticAnalyzer(oosListener):
             )
             return
 
-        
+
         # Check argument types only when counts match.
         expected_parameters = [
             param
@@ -253,15 +265,34 @@ class SemanticAnalyzer(oosListener):
                 )
 
 
-
-    
-
     def get_factor_type(self, ctx):
         if ctx.INTEGER() is not None:
             return "int"
 
         if ctx.expression() is not None:
             return self.get_expression_type(ctx.expression())
+
+
+        # Constructor call: Person(10)
+        func_call = ctx.func_call()
+
+        if func_call is not None:
+            # Only direct calls can be constructors.
+            # self.method() is not a constructor call.
+            if ctx.getChild(0) != func_call:
+                return None
+
+            name = func_call.ID().getText()
+
+            symbol = self.collector.table.global_scope.symbols.get(
+                name
+            )
+
+            if symbol is not None and symbol.kind == "class":
+                return name
+
+            # Other function calls will be handled later.
+            return None
 
         reference = ctx.reference()
 
@@ -288,7 +319,87 @@ class SemanticAnalyzer(oosListener):
 
         return symbol.type_name
 
-    
+
+    def enterFunc_call(self, ctx):
+        name = ctx.ID().getText()
+
+        # Check whether this is a constructor call.
+        class_symbol = (
+            self.collector.table.global_scope.symbols.get(name)
+        )
+
+        if class_symbol is None or class_symbol.kind != "class":
+            return
+
+        # Main cannot be constructed.
+        if name.lower() == "main":
+            return
+
+        # Get all constructors of the class.
+        constructors = self.collector.constructor_scopes.get(
+            name, []
+        )
+
+        if not constructors:
+            return
+
+        # Get the supplied arguments and their types.
+        arguments = ctx.arguments().arglist().expression()
+        actual_count = len(arguments)
+
+        # Find constructors with the correct argument count.
+        candidates = []
+
+        for constructor_scope in constructors:
+            parameters = [
+                symbol
+                for symbol in constructor_scope.symbols.values()
+                if symbol.kind == "parameter"
+                and symbol.name != "self"
+            ]
+
+            if len(parameters) == actual_count:
+                candidates.append(parameters)
+
+        # No constructor accepts this number of arguments.
+        if not candidates:
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Constructor argument count mismatch "
+                f"for '{name}': no constructor accepts "
+                f"{actual_count} argument(s)"
+            )
+            return
+
+        # Infer the type of each supplied argument.
+        actual_types = [
+            self.get_expression_type(argument)
+            for argument in arguments
+        ]
+
+        # Avoid extra errors when an argument type
+        # cannot be determined yet.
+        if None in actual_types:
+            return
+
+        # Find a constructor with matching parameter types.
+        for parameters in candidates:
+            expected_types = [
+                parameter.type_name
+                for parameter in parameters
+            ]
+
+            if expected_types == actual_types:
+                return
+
+        # Correct number of arguments, but wrong types.
+        self.errors.append(
+            f"Semantic error at line {ctx.start.line}: "
+            f"No matching constructor for '{name}' "
+            f"with argument types {actual_types}"
+        )
+
+
     def get_term_type(self, ctx):
         factor_types = [
             self.get_factor_type(factor)
@@ -339,7 +450,6 @@ class SemanticAnalyzer(oosListener):
         return "int"
 
 
-
     def enterAssignment_stat(self, ctx):
         target = ctx.assign_target()
 
@@ -376,8 +486,8 @@ class SemanticAnalyzer(oosListener):
                 f"Type mismatch: cannot assign "
                 f"'{actual_type}' to '{expected_type}'"
             )
-            
-            
+
+
     def enterReturn_stat(self, ctx):
         # The current scope belongs to the enclosing method.
         method_scope = self.current_scope

@@ -5,7 +5,8 @@ from antlr4 import CommonTokenStream, FileStream, ParseTreeWalker
 
 from c_code_generator import CCodeGenerator
 
-from antlr4 import CommonTokenStream, FileStream
+from symbol_collector import SymbolCollector
+from semantic_analyzer import SemanticAnalyzer
 from antlr4.error.ErrorListener import ErrorListener
 
 from oosLexer import oosLexer
@@ -56,10 +57,27 @@ def main():
         print(f"Analysis failed: {errors.error_count} error(s).")
         return 1
 
-    generator = CCodeGenerator()
-
     walker = ParseTreeWalker()
-    walker.walk(generator, tree)
+    collector = SymbolCollector()
+    walker.walk(collector, tree)
+    if collector.errors:
+        for error in collector.errors:
+            print(error, file=sys.stderr)
+        return 1
+
+    analyzer = SemanticAnalyzer(collector)
+    walker.walk(analyzer, tree)
+    if analyzer.errors:
+        for error in analyzer.errors:
+            print(error, file=sys.stderr)
+        return 1
+
+    generator = CCodeGenerator()
+    try:
+        walker.walk(generator, tree)
+    except NotImplementedError as error:
+        print(f"Code generation failed: {error}", file=sys.stderr)
+        return 1
 
     generated_code = generator.get_code()
 

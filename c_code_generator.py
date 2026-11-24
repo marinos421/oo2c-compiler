@@ -1,4 +1,4 @@
-from ast import arguments
+import re
 
 from oosListener import oosListener
 
@@ -21,7 +21,7 @@ class CCodeGenerator(oosListener):
         class_name = ctx.class_name(0).getText()
         self.current_class = class_name
         self.class_names.add(class_name)
-        
+
         parents = [
             parent.getText()
             for parent in ctx.class_name()[1:]
@@ -61,6 +61,9 @@ class CCodeGenerator(oosListener):
         self.output.append(
             f"typedef struct {class_name} {{"
         )
+
+        if not fields:
+            self.output.append("    unsigned char _oo2c_dummy;")
 
         for type_name, field_name in fields:
             self.output.append(
@@ -169,16 +172,18 @@ class CCodeGenerator(oosListener):
                 )
 
                 if code is None:
-                    continue
+                    raise NotImplementedError(f"Unsupported statement at line {statement.start.line}")
 
                 body_lines.append(code)
 
         self.output.append(f"{signature} {{")
+        if not re.search(r"\bself\b", "\n".join(body_lines)):
+            self.output.append("    (void)self;")
         self.output.extend(body_lines)
         self.output.append("}")
         self.output.append("")
-        
-        
+
+
     def enterMethod_def(self, ctx):
         method_name = ctx.ID().getText()
         return_type = ctx.return_type().getText()
@@ -221,11 +226,6 @@ class CCodeGenerator(oosListener):
         self.output.append("")
 
         statements = ctx.method_body().statements()
-        if statements is None:
-            return
-
-        
-        statement_list = statements.statement()
         body_lines = []
 
         declarations = ctx.method_body().declarations()
@@ -239,24 +239,25 @@ class CCodeGenerator(oosListener):
                     f"    {type_name} {variable_name};"
                 )
 
-        statement_list = statements.statement()
+        statement_list = statements.statement() if statements is not None else []
 
         for statement in statement_list:
             code = self.generate_statement(statement, indent=1)
 
             if code is None:
-                return
+                raise NotImplementedError(f"Unsupported statement at line {statement.start.line}")
 
             body_lines.append(code)
 
         self.output.append(f"{signature} {{")
+        if not re.search(r"\bself\b", "\n".join(body_lines)):
+            self.output.append("    (void)self;")
         self.output.extend(body_lines)
         self.output.append("}")
         self.output.append("")
 
     def get_constructor_call(self, expression):
-    # Constructor call must currently be a simple:
-    # ClassName(arguments)
+        # Constructor call must currently be a simple ClassName(arguments).
 
         if expression.optional_sign().getText():
             return None
@@ -284,7 +285,7 @@ class CCodeGenerator(oosListener):
             return None
 
         return func_call
-    
+
     def get_simple_expression_type(self, expression):
         terms = expression.term()
 
@@ -325,27 +326,7 @@ class CCodeGenerator(oosListener):
         ]
 
 
-    def generate_call_argument(self, expression):
-        # Simple variable reference
-        if (
-            len(expression.term()) == 1
-            and len(expression.term(0).factor()) == 1
-        ):
-            factor = expression.term(0).factor(0)
 
-            if factor.reference() is not None:
-                name = factor.reference().getText()
-
-                type_name = self.local_types.get(name)
-
-                if type_name in self.class_names:
-                    if name in self.pointer_objects:
-                        return name
-
-                    return f"&{name}"
-
-        return self.generate_expression(expression)
-    
     def generate_call_argument(self, expression):
         # Detect a simple variable reference.
         if (
@@ -366,7 +347,7 @@ class CCodeGenerator(oosListener):
                     return f"&{name}"
 
         return self.generate_expression(expression)
-    
+
     def generate_statement(self, ctx, indent=0):
         prefix = "    " * indent
 
@@ -578,7 +559,7 @@ class CCodeGenerator(oosListener):
                 )
 
                 return f"{prefix}{code};"
-            
+
             return None
 
     def generate_expression(self, ctx):
@@ -605,21 +586,6 @@ class CCodeGenerator(oosListener):
         return "".join(pieces)
 
 
-    def generate_term(self, ctx):
-        pieces = [
-            self.generate_factor(ctx.factor(0))
-        ]
-
-        for operator, factor in zip(
-            ctx.mul_oper(),
-            ctx.factor()[1:]
-        ):
-            pieces.append(
-                f" {operator.getText()} "
-                f"{self.generate_factor(factor)}"
-            )
-
-        return "".join(pieces)
 
 
     def generate_factor(self, ctx):
@@ -804,7 +770,7 @@ class CCodeGenerator(oosListener):
                 )
 
                 if code is None:
-                    continue
+                    raise NotImplementedError(f"Unsupported statement at line {statement.start.line}")
 
                 body_lines.append(code)
 
@@ -845,7 +811,7 @@ class CCodeGenerator(oosListener):
             f"{owner}_{method_name}"
             f"({', '.join(call_arguments)})"
         )
-    
+
     def resolve_method_owner(
         self,
         class_name,
@@ -868,7 +834,7 @@ class CCodeGenerator(oosListener):
                 return owner
 
         return None
-    
+
     def generate_object_method_call(self, ctx):
         receiver = ctx.ID().getText()
         func_call = ctx.func_call()
@@ -913,8 +879,6 @@ class CCodeGenerator(oosListener):
             f"{owner}_{method_name}"
             f"({', '.join(call_arguments)})"
         )
-    
+
     def get_code(self):
         return "\n".join(self.output)
-    
-    

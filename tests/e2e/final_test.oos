@@ -1,72 +1,54 @@
 class Animal:
     int age;;
-
     def __init__(self, int age): Animal
         self.age = age
     ;;
-
     def show(self): -
         print self.age
     ;;
-
     def getAge(self): int
         return self.age
     ;;
-
 class Dog(Animal):
     int weight;;
-
     def __init__(self, int age, int weight): Dog
         self.age = age;
         self.weight = weight
     ;;
-
     def showInherited(self): -
         self.show()
     ;;
-
     def getWeight(self): int
         return self.weight
     ;;
-
     def increaseWeight(self, int amount): -
         self.weight = self.weight + amount
     ;;
-
 class Calculator:
     def __init__(self): Calculator
     ;;
-
     def total(self, Dog d): int
         return d.getAge() + d.getWeight()
     ;;
-
 class main:
     def main(self): -
         Dog d;
         Calculator c;
         int result, i;;
-
         d = Dog(5, 10);
         c = Calculator();
-
         d.showInherited();
         print d.getWeight();
-
         d.increaseWeight(5);
         print d.getWeight();
-
         result = c.total(d);
         print result;
-
         if (result > 15):
             print 100;
         else:
             print 200;
         endif;
-
         i = 0;
-
         while (i < 3):
             print i;
             i = i + 1
