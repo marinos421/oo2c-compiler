@@ -1,4 +1,9 @@
 import sys
+from pathlib import Path
+
+from antlr4 import CommonTokenStream, FileStream, ParseTreeWalker
+
+from c_code_generator import CCodeGenerator
 
 from antlr4 import CommonTokenStream, FileStream
 from antlr4.error.ErrorListener import ErrorListener
@@ -45,13 +50,38 @@ def main():
     parser.removeErrorListeners()
     parser.addErrorListener(errors)
 
-    parser.startRule()
+    tree = parser.startRule()
 
     if errors.error_count > 0:
         print(f"Analysis failed: {errors.error_count} error(s).")
         return 1
 
-    print("Syntax analysis completed successfully.")
+    generator = CCodeGenerator()
+
+    walker = ParseTreeWalker()
+    walker.walk(generator, tree)
+
+    generated_code = generator.get_code()
+
+    source_path = Path(sys.argv[1])
+    output_path = source_path.with_suffix(".c")
+
+    try:
+        output_path.write_text(
+            generated_code,
+            encoding="utf-8"
+        )
+    except OSError as error:
+        print(
+            f"Cannot write output file: {error}",
+            file=sys.stderr
+        )
+        return 1
+
+    print(
+        f"Compilation completed successfully: {output_path}"
+    )
+
     return 0
 
 
