@@ -228,13 +228,15 @@ int main(void) {
     Square s;
     SquareWithCirclesOnCorners s1;
     SquareWithCirclesOnCorners2 s2;
-    Circle__init__int(&c, 4);
-    printf("%d\n", Circle_area(&c));
-    Square__init__int(&s, 4);
-    printf("%d\n", Square_area(&s));
-    SquareWithCirclesOnCorners__init__int_int(&s1, 3, 5);
-    SquareWithCirclesOnCorners2__init__int_int(&s2, 3, 5);
-    printf("%d\n", SquareWithCirclesOnCorners_area(&s1));
-    printf("%d\n", SquareWithCirclesOnCorners2_area(&s2));
+    {
+        Circle__init__int(&c, 4);
+        printf("%d\n", Circle_area(&c));
+        Square__init__int(&s, 4);
+        printf("%d\n", Square_area(&s));
+        SquareWithCirclesOnCorners__init__int_int(&s1, 3, 5);
+        SquareWithCirclesOnCorners2__init__int_int(&s2, 3, 5);
+        printf("%d\n", SquareWithCirclesOnCorners_area(&s1));
+        printf("%d\n", SquareWithCirclesOnCorners2_area(&s2));
+    }
     return 0;
 }

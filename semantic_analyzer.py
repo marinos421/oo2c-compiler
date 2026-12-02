@@ -11,6 +11,76 @@ class SemanticAnalyzer(oosListener):
         self.current_class = None
         self.current_scope = collector.table.global_scope
         self.resolved_calls = {}
+        self.validate_inheritance()
+
+    def validate_inheritance(self):
+        graph = self.collector.class_parents
+        symbols = self.collector.table.global_scope.symbols
+
+        visiting = set()
+        visited = set()
+
+        # Check direct inheritance relationships.
+        for class_name, parents in graph.items():
+            line = symbols[class_name].line
+
+            if class_name in parents:
+                self.errors.append(
+                    f"Semantic error at line {line}: "
+                    f"Class '{class_name}' cannot inherit itself"
+                )
+
+            if len(parents) != len(set(parents)):
+                self.errors.append(
+                    f"Semantic error at line {line}: "
+                    f"Duplicate parent in class '{class_name}'"
+                )
+
+            for parent in parents:
+                if parent == class_name:
+                    continue
+
+                parent_symbol = symbols.get(parent)
+
+                if parent_symbol is None:
+                    continue
+
+                if parent_symbol.line > line:
+                    self.errors.append(
+                        f"Semantic error at line {line}: "
+                        f"Parent class '{parent}' must be "
+                        f"declared before class '{class_name}'"
+                    )
+                    
+        # Detect indirect inheritance cycles.
+        def dfs(class_name):
+            if class_name in visiting:
+                line = symbols[class_name].line
+
+                self.errors.append(
+                    f"Semantic error at line {line}: "
+                    f"Circular inheritance involving "
+                    f"'{class_name}'"
+                )
+                return
+
+            if class_name in visited:
+                return
+
+            visiting.add(class_name)
+
+            for parent in graph.get(class_name, []):
+                if parent == class_name:
+                    continue
+
+                if parent in graph:
+                    dfs(parent)
+
+            visiting.remove(class_name)
+            visited.add(class_name)
+
+        for class_name in graph:
+            dfs(class_name)
 
     # --------------------------
     # Existing type checks
@@ -125,12 +195,52 @@ class SemanticAnalyzer(oosListener):
         if not identifiers:
             return
 
-        # self.x: member checking will be added later
+        # Case 1: self.field
         if ctx.getChild(0).getText() == "self":
+            class_name = self.current_class
+            field_name = identifiers[0].getText()
+
+        # Case 2: object.field
+        elif len(identifiers) == 2:
+            self.check_variable(identifiers[0])
+
+            object_name = identifiers[0].getText()
+
+            symbol = self.current_scope.resolve(
+                object_name
+            )
+
+            if symbol is None or symbol.kind not in (
+                "variable", "parameter", "field"
+            ):
+                return
+
+            class_name = symbol.type_name
+            field_name = identifiers[1].getText()
+
+        # Case 3: simple variable
+        else:
+            self.check_variable(identifiers[0])
             return
 
-        # x or obj.x: check the variable or receiver
-        self.check_variable(identifiers[0])
+        if class_name not in self.collector.class_scopes:
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Type '{class_name}' has no fields"
+            )
+            return
+
+        field_symbol = self.resolve_field_symbol(
+            class_name,
+            field_name
+        )
+
+        if field_symbol is None:
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Unknown field '{field_name}' "
+                f"in class '{class_name}'"
+            )
 
     def enterReference(self, ctx):
         self.check_identifier_usage(ctx)
@@ -439,34 +549,92 @@ class SemanticAnalyzer(oosListener):
 
         return "int"
 
+    def enterPrint_stat(self, ctx):
+        for expression in ctx.expression():
+            expression_type = self.get_expression_type(
+                expression
+            )
+
+            if expression_type is None:
+                continue
+
+            if expression_type != "int":
+                self.errors.append(
+                    f"Semantic error at line {ctx.start.line}: "
+                    f"Print requires an int expression, "
+                    f"got '{expression_type}'"
+                )
+
+    def enterBoolfactor(self, ctx):
+        if ctx.rel_oper() is None:
+            return
+
+        left_type = self.get_expression_type(
+            ctx.expression(0)
+        )
+
+        right_type = self.get_expression_type(
+            ctx.expression(1)
+        )
+
+        if left_type is None or right_type is None:
+            return
+
+        if left_type != "int" or right_type != "int":
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Comparison operators require int operands"
+            )
 
     def enterAssignment_stat(self, ctx):
         target = ctx.assign_target()
 
-        # For now, only simple variables.
-        if len(target.ID()) != 1:
-            return
+        identifiers = [
+            identifier.getText()
+            for identifier in target.ID()
+        ]
 
-        name = target.ID(0).getText()
+        symbol = None
 
-        if target.getText() != name:
-            return
+        # Case 1: self.field
+        if target.getChild(0).getText() == "self":
+            symbol = self.resolve_field_symbol(
+                self.current_class,
+                identifiers[0]
+            )
 
-        symbol = self.current_scope.resolve(name)
+        # Case 2: object.field
+        elif len(identifiers) == 2:
+            object_symbol = self.current_scope.resolve(
+                identifiers[0]
+            )
 
-        # Undeclared variables are checked separately.
+            if object_symbol is not None:
+                symbol = self.resolve_field_symbol(
+                    object_symbol.type_name,
+                    identifiers[1]
+                )
+
+        # Case 3: simple variable
+        else:
+            symbol = self.current_scope.resolve(
+                identifiers[0]
+            )
+
         if symbol is None:
             return
 
-        if symbol.kind not in ("variable", "parameter", "field"):
+        if symbol.kind not in (
+            "variable", "parameter", "field"
+        ):
             return
 
         expected_type = symbol.type_name
+
         actual_type = self.get_expression_type(
             ctx.expression()
         )
 
-        # More complex expressions will be checked later.
         if actual_type is None:
             return
 

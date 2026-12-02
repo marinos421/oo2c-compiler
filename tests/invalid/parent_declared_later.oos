@@ -1,0 +1,23 @@
+class Child(Parent):
+    def __init__(self): Child
+        self.x = 10
+    ;;
+
+class Parent:
+    int x;;
+
+    def __init__(self): Parent
+        self.x = 20
+    ;;
+
+    def getX(self): int
+        return self.x
+    ;;
+
+class Main:
+    def main(self): -
+        Child c;;
+
+        c = Child();
+        print c.getX()
+    ;;

@@ -1,0 +1,18 @@
+class Circle:
+    int radius;;
+
+    def __init__(self, int radius): Circle
+        self.radius = radius
+    ;;
+
+    def getDiameter(self): int
+        return self.diameter
+    ;;
+
+class Main:
+    def main(self): -
+        Circle c;;
+
+        c = Circle(4);
+        print c.getDiameter()
+    ;;

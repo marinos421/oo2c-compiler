@@ -1,0 +1,9 @@
+class Main:
+    int x;;
+
+    def main(self): -
+        int x;;
+
+        x = 20;
+        print x
+    ;;

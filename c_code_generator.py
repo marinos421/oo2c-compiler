@@ -875,6 +875,8 @@ class CCodeGenerator(oosListener):
                     f"    {type_name} {variable_name};"
                 )
                 
+        body_lines.append("    {")
+        
         declarations = (
             ctx.method_body().declarations()
         )
@@ -890,7 +892,7 @@ class CCodeGenerator(oosListener):
                 ] = type_name
 
                 body_lines.append(
-                    f"    {type_name} {variable_name};"
+                    f"        {type_name} {variable_name};"
                 )
 
         statements = ctx.method_body().statements()
@@ -899,7 +901,7 @@ class CCodeGenerator(oosListener):
             for statement in statements.statement():
                 code = self.generate_statement(
                     statement,
-                    indent=1
+                    indent=2
                 )
 
                 if code is None:
@@ -907,6 +909,7 @@ class CCodeGenerator(oosListener):
 
                 body_lines.append(code)
 
+        body_lines.append("    }")
         body_lines.append("    return 0;")
 
         self.output.append("int main(void) {")

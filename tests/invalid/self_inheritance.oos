@@ -1,0 +1,9 @@
+class A(A):
+    def __init__(self): A
+        print 10
+    ;;
+
+class Main:
+    def main(self): -
+        print 10
+    ;;

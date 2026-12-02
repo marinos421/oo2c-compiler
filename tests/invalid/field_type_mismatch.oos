@@ -1,0 +1,20 @@
+class Circle:
+    int radius;;
+
+    def __init__(self, int radius): Circle
+        self.radius = radius
+    ;;
+
+class Box:
+    int size;;
+
+    def __init__(self): Box
+        self.size = Circle(4)
+    ;;
+
+class Main:
+    def main(self): -
+        Box b;;
+
+        b = Box()
+    ;;
