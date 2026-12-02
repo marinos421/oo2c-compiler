@@ -72,7 +72,7 @@ def main():
             print(error, file=sys.stderr)
         return 1
 
-    generator = CCodeGenerator()
+    generator = CCodeGenerator(analyzer)
     try:
         walker.walk(generator, tree)
     except NotImplementedError as error:

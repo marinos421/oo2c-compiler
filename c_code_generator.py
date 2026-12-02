@@ -1,10 +1,13 @@
 import re
 
 from oosListener import oosListener
+from antlr4 import ParseTreeWalker
+from symbol_collector import SymbolCollector
+from semantic_analyzer import SemanticAnalyzer
 
 
 class CCodeGenerator(oosListener):
-    def __init__(self):
+    def __init__(self, analyzer=None):
         self.output = [
             "#include <stdio.h>",
             ""
@@ -16,6 +19,26 @@ class CCodeGenerator(oosListener):
         self.class_parents = {}
         self.class_fields = {}
         self.class_methods = {}
+        self.analyzer = analyzer
+
+    def enterStartRule(self, ctx):
+        if self.analyzer is None:
+            walker = ParseTreeWalker()
+            collector = SymbolCollector()
+            walker.walk(collector, ctx)
+            self.analyzer = SemanticAnalyzer(collector)
+            walker.walk(self.analyzer, ctx)
+
+    def method_c_name(self, owner, name, signature):
+        return self.analyzer.collector.method_c_name(owner, name, signature)
+
+    def selected_method(self, func_call):
+        result = self.analyzer.resolved_calls.get(func_call)
+        if result is None:
+            raise NotImplementedError(f"Cannot resolve method '{func_call.getText()}' at line {func_call.start.line}")
+        owner, name, signature, _ = result
+        return owner, self.method_c_name(owner, name, signature)
+
 
     def enterClass_def(self, ctx):
         class_name = ctx.class_name(0).getText()
@@ -73,6 +96,18 @@ class CCodeGenerator(oosListener):
         self.output.append(
             f"}} {class_name};"
         )
+        self.output.append("")
+
+        # All method prototypes must precede bodies (including constructors).
+        for method in ctx.class_body().method_def():
+            name = method.ID().getText()
+            types = tuple(t.getText() for t in method.parameters().parlist().types())
+            ret = method.return_type().getText()
+            ret = "void" if ret == "-" else ret
+            args = [f"{class_name} *self"]
+            for t, ident in zip(types, method.parameters().parlist().ID()):
+                args.append(f"{t} {'*' if t in self.class_names else ''}{ident.getText()}")
+            self.output.append(f"{ret} {self.method_c_name(class_name, name, types)}({', '.join(args)});")
         self.output.append("")
 
     def exitClass_def(self, ctx):
@@ -217,13 +252,10 @@ class CCodeGenerator(oosListener):
                 )
 
         signature = (
-            f"{return_type} {self.current_class}_{method_name}"
+            f"{return_type} {self.method_c_name(self.current_class, method_name, tuple(t.getText() for t in parlist.types()))}"
             f"({', '.join(parameters)})"
         )
 
-        # Keep the prototype, as in the earlier generator.
-        self.output.append(f"{signature};")
-        self.output.append("")
 
         statements = ctx.method_body().statements()
         body_lines = []
@@ -788,13 +820,7 @@ class CCodeGenerator(oosListener):
             ctx.arguments()
         )
 
-        owner = self.resolve_method_owner(
-            self.current_class,
-            method_name
-        )
-
-        if owner is None:
-            owner = self.current_class
+        owner, c_name = self.selected_method(ctx)
 
         receiver = "self"
 
@@ -808,32 +834,9 @@ class CCodeGenerator(oosListener):
         ] + arguments
 
         return (
-            f"{owner}_{method_name}"
+            f"{c_name}"
             f"({', '.join(call_arguments)})"
         )
-
-    def resolve_method_owner(
-        self,
-        class_name,
-        method_name
-    ):
-        if method_name in self.class_methods.get(
-            class_name, set()
-        ):
-            return class_name
-
-        for parent in self.class_parents.get(
-            class_name, []
-        ):
-            owner = self.resolve_method_owner(
-                parent,
-                method_name
-            )
-
-            if owner is not None:
-                return owner
-
-        return None
 
     def generate_object_method_call(self, ctx):
         receiver = ctx.ID().getText()
@@ -848,13 +851,7 @@ class CCodeGenerator(oosListener):
         if receiver_type is None:
             return None
 
-        owner = self.resolve_method_owner(
-            receiver_type,
-            method_name
-        )
-
-        if owner is None:
-            return None
+        owner, c_name = self.selected_method(func_call)
 
         arguments = self.generate_arguments(
             func_call.arguments()
@@ -876,7 +873,7 @@ class CCodeGenerator(oosListener):
         ] + arguments
 
         return (
-            f"{owner}_{method_name}"
+            f"{c_name}"
             f"({', '.join(call_arguments)})"
         )
 

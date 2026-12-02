@@ -15,6 +15,9 @@ class SymbolCollector(oosListener):
         self.class_scopes = {}
         self.class_parents = {}
         self.method_scopes = {}
+        self.method_overloads = {}
+        self.method_context_scopes = {}
+        self.method_return_types = {}
 
         # Support multiple constructors per class.
         self.constructor_scopes = {}
@@ -117,9 +120,23 @@ class SymbolCollector(oosListener):
         name = ctx.ID().getText()
         return_type = ctx.return_type().getText()
 
-        self.add_symbol(name, "method", return_type, ctx)
+        key = (self.current_class, name)
+        signature = tuple(t.getText() for t in ctx.parameters().parlist().types())
+        overloads = self.method_overloads.setdefault(key, {})
+        if signature in overloads:
+            self.errors.append(
+                f"Line {ctx.start.line}: Duplicate declaration of '{name}' "
+                f"with parameter types {signature}"
+            )
+        elif not overloads:
+            self.add_symbol(name, "method", return_type, ctx)
 
-        self.enter_method_scope(name, ctx)
+        self.enter_method_scope(name, ctx, register=False)
+        scope = self.table.current_scope
+        self.method_context_scopes[ctx] = scope
+        self.method_return_types[id(scope)] = return_type
+        overloads.setdefault(signature, (scope, return_type))
+        self.method_scopes.setdefault(key, scope)
 
     def exitMethod_def(self, ctx):
         self.table.exit_scope()
@@ -182,3 +199,26 @@ class SymbolCollector(oosListener):
                 type_name,
                 ctx
             )
+
+    def method_candidates(self, class_name, name):
+        """Return visible signatures in depth-first, declared-parent order."""
+        candidates = {}
+        visited = set()
+
+        def visit(owner):
+            if owner in visited:
+                return
+            visited.add(owner)
+            for signature, (_, return_type) in self.method_overloads.get((owner, name), {}).items():
+                candidates.setdefault(signature, (owner, return_type))
+            for parent in self.class_parents.get(owner, []):
+                visit(parent)
+
+        visit(class_name)
+        return candidates
+
+    def method_c_name(self, owner, name, signature):
+        if len(self.method_overloads.get((owner, name), {})) <= 1:
+            return f"{owner}_{name}"
+        suffix = "_".join(f"{len(t)}_{t}" for t in signature) or "0"
+        return f"{owner}_{name}__ov_{suffix}"

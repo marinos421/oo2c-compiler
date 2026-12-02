@@ -10,6 +10,7 @@ class SemanticAnalyzer(oosListener):
 
         self.current_class = None
         self.current_scope = collector.table.global_scope
+        self.resolved_calls = {}
 
     # --------------------------
     # Existing type checks
@@ -81,7 +82,7 @@ class SemanticAnalyzer(oosListener):
         self.exit_method_scope()
 
     def enterMethod_def(self, ctx):
-        self.enter_method_scope(ctx.ID().getText())
+        self.current_scope = self.collector.method_context_scopes[ctx]
 
     def exitMethod_def(self, ctx):
         self.exit_method_scope()
@@ -138,21 +139,38 @@ class SemanticAnalyzer(oosListener):
         self.check_identifier_usage(ctx)
 
 
-    def resolve_method_owner(self, class_name, method_name, visited=None):
-        visited = set() if visited is None else visited
-        if class_name in visited:
-            return None
-        visited.add(class_name)
-        scope = self.collector.class_scopes.get(class_name)
-        if scope is None:
-            return None
-        symbol = scope.symbols.get(method_name)
-        if symbol is not None and symbol.kind == "method":
-            return class_name
-        for parent in self.collector.class_parents.get(class_name, []):
-            owner = self.resolve_method_owner(parent, method_name, visited)
-            if owner is not None:
-                return owner
+    def resolve_call(self, class_name, func_call, report=False):
+        name = func_call.ID().getText()
+        candidates = self.collector.method_candidates(class_name, name)
+        arguments = func_call.arguments().arglist().expression()
+        actual_types = tuple(self.get_expression_type(arg) for arg in arguments)
+        matches = [(sig, owner, ret) for sig, (owner, ret) in candidates.items()
+                   if len(sig) == len(actual_types) and all(
+                       actual is None or actual == expected
+                       for actual, expected in zip(actual_types, sig))]
+        if len(matches) == 1:
+            signature, owner, return_type = matches[0]
+            result = (owner, name, signature, return_type)
+            self.resolved_calls[func_call] = result
+            return result
+        if report:
+            if not candidates:
+                message = f"Unknown method '{name}' in class '{class_name}'"
+            elif not any(len(sig) == len(arguments) for sig in candidates):
+                message = f"Argument count mismatch for method '{name}': got {len(arguments)}"
+            elif not matches:
+                message = f"Argument type mismatch in method '{name}': got {actual_types}"
+            else:
+                message = f"Ambiguous overload for method '{name}' with argument types {actual_types}"
+            self.errors.append(f"Semantic error at line {func_call.start.line}: {message}")
+        return None
+
+    def object_receiver_type(self, ctx):
+        if ctx.getChild(0).getText() == "self":
+            return None  # Composition is handled in the next milestone.
+        symbol = self.current_scope.resolve(ctx.ID().getText())
+        if symbol is not None and symbol.kind in ("variable", "parameter", "field"):
+            return symbol.type_name
         return None
 
     def enterObject_method_call(self, ctx):
@@ -190,80 +208,7 @@ class SemanticAnalyzer(oosListener):
             return
 
 
-        # Find the receiver's class.
-        class_name = symbol.type_name
-        method_name = ctx.func_call().ID().getText()
-        owner = self.resolve_method_owner(class_name, method_name)
-        method_symbol = (self.collector.class_scopes[owner].symbols[method_name]
-                         if owner is not None else None)
-
-        if method_symbol is None or method_symbol.kind != "method":
-            self.errors.append(
-                f"Semantic error at line {ctx.start.line}: "
-                f"Unknown method '{method_name}' "
-                f"in class '{class_name}'"
-            )
-            return
-
-
-        # Get the declared parameters of the method.
-        method_scope = self.collector.method_scopes.get(
-            (owner, method_name)
-        )
-
-        if method_scope is None:
-            return
-
-        expected_count = sum(
-            1
-            for symbol in method_scope.symbols.values()
-            if symbol.kind == "parameter"
-            and symbol.name != "self"
-        )
-
-        # Count arguments supplied in the method call.
-        arglist = ctx.func_call().arguments().arglist()
-        actual_count = len(arglist.expression())
-
-        if expected_count != actual_count:
-            self.errors.append(
-                f"Semantic error at line {ctx.start.line}: "
-                f"Argument count mismatch for method "
-                f"'{method_name}': expected {expected_count}, "
-                f"got {actual_count}"
-            )
-            return
-
-
-        # Check argument types only when counts match.
-        expected_parameters = [
-            param
-            for param in method_scope.symbols.values()
-            if param.kind == "parameter"
-            and param.name != "self"
-        ]
-
-        arguments = arglist.expression()
-
-        for index, (parameter, argument) in enumerate(
-            zip(expected_parameters, arguments), start=1
-        ):
-            expected_type = parameter.type_name
-            actual_type = self.get_expression_type(argument)
-
-            # Unknown expression types are handled separately.
-            if actual_type is None:
-                continue
-
-            if expected_type != actual_type:
-                self.errors.append(
-                    f"Semantic error at line {argument.start.line}: "
-                    f"Argument type mismatch in method "
-                    f"'{method_name}', argument {index}: "
-                    f"expected '{expected_type}', "
-                    f"got '{actual_type}'"
-                )
-
+        self.resolve_call(symbol.type_name, ctx.func_call(), report=True)
 
     def get_factor_type(self, ctx):
         if ctx.INTEGER() is not None:
@@ -273,26 +218,20 @@ class SemanticAnalyzer(oosListener):
             return self.get_expression_type(ctx.expression())
 
 
-        # Constructor call: Person(10)
+        object_call = ctx.object_method_call()
+        if object_call is not None:
+            receiver_type = self.object_receiver_type(object_call)
+            result = self.resolve_call(receiver_type, object_call.func_call()) if receiver_type else None
+            return result[3] if result else None
+
         func_call = ctx.func_call()
-
         if func_call is not None:
-            # Only direct calls can be constructors.
-            # self.method() is not a constructor call.
-            if ctx.getChild(0) != func_call:
-                return None
-
             name = func_call.ID().getText()
-
-            symbol = self.collector.table.global_scope.symbols.get(
-                name
-            )
-
-            if symbol is not None and symbol.kind == "class":
+            symbol = self.collector.table.global_scope.symbols.get(name)
+            if ctx.getChild(0) == func_call and symbol is not None and symbol.kind == "class":
                 return name
-
-            # Other function calls will be handled later.
-            return None
+            result = self.resolve_call(self.current_class, func_call)
+            return result[3] if result else None
 
         reference = ctx.reference()
 
@@ -300,35 +239,47 @@ class SemanticAnalyzer(oosListener):
             # Method calls will be checked later.
             return None
 
-        # Only simple identifiers for now.
-        if len(reference.ID()) != 1:
-            return None
-
-        name = reference.ID(0).getText()
-
-        if reference.getText() != name:
-            return None
-
+        name = reference.getText()
+        if name == "self":
+            return self.current_class
+        if "." in name:
+            receiver, field = name.split(".", 1)
+            symbol = self.current_scope.resolve(receiver)
+            owner = self.current_class if receiver == "self" else (symbol.type_name if symbol else None)
+            visited = set()
+            def find_field(class_name):
+                if class_name in visited:
+                    return None
+                visited.add(class_name)
+                scope = self.collector.class_scopes.get(class_name)
+                member = scope.symbols.get(field) if scope else None
+                if member and member.kind == "field":
+                    return member.type_name
+                for parent in self.collector.class_parents.get(class_name, []):
+                    found = find_field(parent)
+                    if found is not None:
+                        return found
+                return None
+            return find_field(owner)
         symbol = self.current_scope.resolve(name)
-
-        if symbol is None:
-            return None
-
-        if symbol.kind not in ("variable", "parameter", "field"):
-            return None
-
-        return symbol.type_name
-
+        return symbol.type_name if symbol and symbol.kind in ("variable", "parameter", "field") else None
 
     def enterFunc_call(self, ctx):
         name = ctx.ID().getText()
 
+        parent = ctx.parentCtx
+        if hasattr(parent, "object_method_call") and parent.object_method_call() is not None:
+            return
+        if type(parent).__name__ == "Object_method_callContext":
+            return
+        explicit_self = parent.getChild(0).getText() == "self"
         # Check whether this is a constructor call.
         class_symbol = (
             self.collector.table.global_scope.symbols.get(name)
         )
 
-        if class_symbol is None or class_symbol.kind != "class":
+        if explicit_self or class_symbol is None or class_symbol.kind != "class":
+            self.resolve_call(self.current_class, ctx, report=True)
             return
 
         # Main cannot be constructed.
@@ -512,7 +463,7 @@ class SemanticAnalyzer(oosListener):
         if method_symbol.kind != "method":
             return
 
-        expected_type = method_symbol.type_name
+        expected_type = self.collector.method_return_types.get(id(method_scope), method_symbol.type_name)
 
         # Void-like methods are handled separately.
         if expected_type == "-":
