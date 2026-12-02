@@ -3,7 +3,7 @@
 __pycache__/
 *.py[cod]
 
-# ANTLR generated files — regenerated from oos.g4
+# ANTLR generated files - regenerated from oos.g4
 oosLexer.py
 oosParser.py
 oosListener.py
@@ -17,3 +17,17 @@ oosVisitor.py
 # Local editor settings
 .vscode/
 .idea/
+
+# Generated C code
+*.c
+
+# Compiled binaries
+*.exe
+*.o
+*.obj
+*.out
+
+# Testing and coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
