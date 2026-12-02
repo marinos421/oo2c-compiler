@@ -1,0 +1,24 @@
+class Person:
+    int age;;
+
+    def __init__(self, int age): Person
+        self.age = age
+    ;;
+
+    def getAge(self): int
+        return self.age
+    ;;
+
+    def show(self): -
+        print self.age
+    ;;
+
+class main:
+    def main(self): -
+        Person p;
+        int x;;
+        p = Person(20);
+        p.show();
+        x = p.getAge();
+        print x
+    ;;

@@ -1,0 +1,82 @@
+class A:
+    int x;;
+
+    def __init__(self): A
+        self.x = 10
+    ;;
+
+    def getX(self): int
+        return self.x
+    ;;
+
+    def setX(self, int value): -
+        self.x = value
+    ;;
+
+class B(A):
+    int y;;
+
+    def __init__(self): B
+        self.x = 10;
+        self.y = 20
+    ;;
+
+    def getY(self): int
+        return self.y
+    ;;
+
+    def getXFromB(self): int
+        return self.getX()
+    ;;
+
+class C(A):
+    int z;;
+
+    def __init__(self): C
+        self.x = 10;
+        self.z = 30
+    ;;
+
+    def getZ(self): int
+        return self.z
+    ;;
+
+    def getXFromC(self): int
+        return self.getX()
+    ;;
+
+class D(B,C):
+    int w;;
+
+    def __init__(self): D
+        self.x = 10;
+        self.y = 20;
+        self.z = 30;
+        self.w = 40
+    ;;
+
+    def getW(self): int
+        return self.w
+    ;;
+
+    def getY(self): int
+        return self.y + 100
+    ;;
+
+class main:
+    def main(self): -
+        D d;;
+
+        d = D();
+
+        print d.getX();
+        print d.getY();
+        print d.getZ();
+        print d.getW();
+
+        d.setX(50);
+
+        print d.getX();
+        print d.getXFromB();
+        print d.getXFromC()
+    ;;

@@ -655,12 +655,22 @@ class main:
         )
 
         self.assertIn(
-            "Animal_show((Animal *)&d);",
+            "Dog_show__inh_0(&d);",
             code
         )
 
         self.assertIn(
-            "Animal_show((Animal *)self);",
+            "Dog_show__inh_0(self);",
+            code
+        )
+
+        self.assertIn(
+            "void Dog_show__inh_0(Dog *self) {",
+            code
+        )
+
+        self.assertNotIn(
+            "(Animal *)",
             code
         )
         

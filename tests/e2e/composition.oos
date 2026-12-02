@@ -1,0 +1,42 @@
+class Engine:
+    int power;;
+
+    def __init__(self, int power): Engine
+        self.power = power
+    ;;
+
+    def getPower(self): int
+        return self.power
+    ;;
+
+    def increasePower(self, int amount): -
+        self.power = self.power + amount
+    ;;
+
+class Car:
+    Engine engine;;
+
+    def __init__(self, int power): Car
+        self.engine = Engine(power)
+    ;;
+
+    def getPower(self): int
+        return self.engine.getPower()
+    ;;
+
+    def upgrade(self, int amount): -
+        self.engine.increasePower(amount)
+    ;;
+
+class main:
+    def main(self): -
+        Car c;;
+
+        c = Car(100);
+
+        print c.getPower();
+
+        c.upgrade(50);
+
+        print c.getPower()
+    ;;

@@ -1,0 +1,30 @@
+class Counter:
+    int value;;
+
+    def __init__(self, int value): Counter
+        self.value = value
+    ;;
+
+    def getValue(self): int
+        return self.value
+    ;;
+
+    def increment(self): -
+        self.value = self.value + 1
+    ;;
+
+class Main:
+    Counter c;
+    int x;;
+
+    def main(self): -
+        c = Counter(10);
+        x = 20;
+
+        print c.getValue();
+        print x;
+
+        c.increment();
+
+        print c.getValue()
+    ;;

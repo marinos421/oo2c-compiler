@@ -165,26 +165,65 @@ class SemanticAnalyzer(oosListener):
             self.errors.append(f"Semantic error at line {func_call.start.line}: {message}")
         return None
 
+    def resolve_field_symbol(self, class_name, field_name):
+        scope = self.collector.class_scopes.get(class_name)
+
+        if scope is not None:
+            symbol = scope.symbols.get(field_name)
+
+            if symbol is not None and symbol.kind == "field":
+                return symbol
+
+        for parent in self.collector.class_parents.get(
+            class_name, []
+        ):
+            symbol = self.resolve_field_symbol(
+                parent,
+                field_name
+            )
+
+            if symbol is not None:
+                return symbol
+
+        return None
+
     def object_receiver_type(self, ctx):
+        name = ctx.ID().getText()
+
         if ctx.getChild(0).getText() == "self":
-            return None  # Composition is handled in the next milestone.
-        symbol = self.current_scope.resolve(ctx.ID().getText())
-        if symbol is not None and symbol.kind in ("variable", "parameter", "field"):
+            symbol = self.resolve_field_symbol(
+                self.current_class,
+                name
+            )
+        else:
+            symbol = self.current_scope.resolve(name)
+
+        if symbol is not None and symbol.kind in (
+            "variable", "parameter", "field"
+        ):
             return symbol.type_name
+
         return None
 
     def enterObject_method_call(self, ctx):
-        # Example: obj.calculate(10)
-        # Check that the receiver is a class object.
-
-        # self.obj.method() will be handled later.
-        if ctx.getChild(0).getText() == "self":
-            return
-
         receiver = ctx.ID()
         name = receiver.getText()
 
-        symbol = self.current_scope.resolve(name)
+        if ctx.getChild(0).getText() == "self":
+            symbol = self.resolve_field_symbol(
+                self.current_class,
+                name
+            )
+
+            if symbol is None:
+                self.errors.append(
+                    f"Semantic error at line {ctx.start.line}: "
+                    f"Unknown field '{name}' "
+                    f"in class '{self.current_class}'"
+                )
+                return
+        else:
+            symbol = self.current_scope.resolve(name)
 
         if symbol is None:
             self.check_variable(receiver)

@@ -19,6 +19,7 @@ class CCodeGenerator(oosListener):
         self.class_parents = {}
         self.class_fields = {}
         self.class_methods = {}
+        self.class_method_contexts = {}
         self.analyzer = analyzer
 
     def enterStartRule(self, ctx):
@@ -32,12 +33,40 @@ class CCodeGenerator(oosListener):
     def method_c_name(self, owner, name, signature):
         return self.analyzer.collector.method_c_name(owner, name, signature)
 
-    def selected_method(self, func_call):
+    def selected_method(self, func_call, receiver_type=None):
         result = self.analyzer.resolved_calls.get(func_call)
+
         if result is None:
-            raise NotImplementedError(f"Cannot resolve method '{func_call.getText()}' at line {func_call.start.line}")
+            raise NotImplementedError(
+                f"Cannot resolve method '{func_call.getText()}' "
+                f"at line {func_call.start.line}"
+            )
+
         owner, name, signature, _ = result
-        return owner, self.method_c_name(owner, name, signature)
+
+        if receiver_type is not None and owner != receiver_type:
+            own_methods = self.class_method_contexts.get(
+                receiver_type, {}
+            )
+
+            if (name, signature) in own_methods:
+                return receiver_type, self.method_c_name(
+                    receiver_type,
+                    name,
+                    signature
+                )
+
+            return receiver_type, self.inherited_method_c_name(
+                receiver_type,
+                name,
+                signature
+            )
+
+        return owner, self.method_c_name(
+            owner,
+            name,
+            signature
+        )
 
 
     def enterClass_def(self, ctx):
@@ -51,6 +80,20 @@ class CCodeGenerator(oosListener):
         ]
 
         self.class_parents[class_name] = parents
+        
+        self.class_method_contexts[class_name] = {}
+
+        for method in ctx.class_body().method_def():
+            method_name = method.ID().getText()
+
+            parameter_types = tuple(
+                type_ctx.getText()
+                for type_ctx in method.parameters().parlist().types()
+            )
+
+            signature = (method_name, parameter_types)
+
+            self.class_method_contexts[class_name][signature] = method
 
         self.class_methods[class_name] = {
             method.ID().getText()
@@ -58,15 +101,16 @@ class CCodeGenerator(oosListener):
         }
 
         fields = []
+        field_names = set()
 
         # Inherited fields first.
         for parent in parents:
             for type_name, field_name in self.class_fields.get(
                 parent, []
             ):
-                fields.append(
-                    (type_name, field_name)
-                )
+                if field_name not in field_names:
+                    fields.append((type_name, field_name))
+                    field_names.add(field_name)
 
         # Fields declared directly in this class.
         for declaration in ctx.declarations().decl_line():
@@ -75,9 +119,9 @@ class CCodeGenerator(oosListener):
             for identifier in declaration.ID():
                 field_name = identifier.getText()
 
-                fields.append(
-                    (type_name, field_name)
-                )
+                if field_name not in field_names:
+                    fields.append((type_name, field_name))
+                    field_names.add(field_name)
 
         self.class_fields[class_name] = fields
 
@@ -109,8 +153,37 @@ class CCodeGenerator(oosListener):
                 args.append(f"{t} {'*' if t in self.class_names else ''}{ident.getText()}")
             self.output.append(f"{ret} {self.method_c_name(class_name, name, types)}({', '.join(args)});")
         self.output.append("")
+        self.generate_inherited_prototypes(class_name)
 
     def exitClass_def(self, ctx):
+        class_name = self.current_class
+
+        available_methods = self.collect_inherited_methods(
+            class_name
+        )
+
+        own_methods = self.class_method_contexts.get(
+            class_name, {}
+        )
+
+        for signature, method_ctx in available_methods.items():
+
+            if signature in own_methods:
+                continue
+
+            method_name, parameter_types = signature
+
+            c_name = self.inherited_method_c_name(
+                class_name,
+                method_name,
+                parameter_types
+            )
+
+            self.enterMethod_def(
+                method_ctx,
+                c_name=c_name
+            )
+
         self.current_class = None
 
     def enterConstructor_def(self, ctx):
@@ -219,7 +292,7 @@ class CCodeGenerator(oosListener):
         self.output.append("")
 
 
-    def enterMethod_def(self, ctx):
+    def enterMethod_def(self, ctx, c_name=None):
         method_name = ctx.ID().getText()
         return_type = ctx.return_type().getText()
         if return_type == "-":
@@ -251,8 +324,20 @@ class CCodeGenerator(oosListener):
                     f"{type_name} {parameter_name}"
                 )
 
+        parameter_types = tuple(
+            t.getText()
+            for t in parlist.types()
+        )
+
+        if c_name is None:
+            c_name = self.method_c_name(
+                self.current_class,
+                method_name,
+                parameter_types
+            )
+
         signature = (
-            f"{return_type} {self.method_c_name(self.current_class, method_name, tuple(t.getText() for t in parlist.types()))}"
+            f"{return_type} {c_name}"
             f"({', '.join(parameters)})"
         )
 
@@ -773,7 +858,23 @@ class CCodeGenerator(oosListener):
         self.pointer_objects = set()
 
         body_lines = []
+        # Declarations at Main class level.
+        main_class_ctx = ctx.parentCtx.parentCtx
 
+        class_declarations = main_class_ctx.declarations()
+
+        for declaration in class_declarations.decl_line():
+            type_name = declaration.types().getText()
+
+            for identifier in declaration.ID():
+                variable_name = identifier.getText()
+
+                self.local_types[variable_name] = type_name
+
+                body_lines.append(
+                    f"    {type_name} {variable_name};"
+                )
+                
         declarations = (
             ctx.method_body().declarations()
         )
@@ -820,14 +921,12 @@ class CCodeGenerator(oosListener):
             ctx.arguments()
         )
 
-        owner, c_name = self.selected_method(ctx)
+        owner, c_name = self.selected_method(
+            ctx,
+            self.current_class
+        )
 
         receiver = "self"
-
-        if owner != self.current_class:
-            receiver = (
-                f"({owner} *)self"
-            )
 
         call_arguments = [
             receiver
@@ -838,35 +937,50 @@ class CCodeGenerator(oosListener):
             f"({', '.join(call_arguments)})"
         )
 
+    def resolve_field_type(self, class_name, field_name):
+        fields = self.class_fields.get(class_name, [])
+
+        for type_name, name in fields:
+            if name == field_name:
+                return type_name
+
+        return None
+
     def generate_object_method_call(self, ctx):
         receiver = ctx.ID().getText()
         func_call = ctx.func_call()
 
         method_name = func_call.ID().getText()
 
-        receiver_type = self.local_types.get(
-            receiver
-        )
+        is_self_field = ctx.getChild(0).getText() == "self"
+
+        if is_self_field:
+            receiver_type = self.resolve_field_type(
+                self.current_class,
+                receiver
+            )
+        else:
+            receiver_type = self.local_types.get(receiver)
 
         if receiver_type is None:
             return None
 
-        owner, c_name = self.selected_method(func_call)
+        owner, c_name = self.selected_method(
+            func_call,
+            receiver_type
+        )
 
         arguments = self.generate_arguments(
             func_call.arguments()
         )
 
-        if receiver in self.pointer_objects:
+        if is_self_field:
+            receiver_argument = f"&self->{receiver}"
+        elif receiver in self.pointer_objects:
             receiver_argument = receiver
         else:
             receiver_argument = f"&{receiver}"
 
-        # Inherited method.
-        if owner != receiver_type:
-            receiver_argument = (
-                f"({owner} *){receiver_argument}"
-            )
 
         call_arguments = [
             receiver_argument
@@ -876,6 +990,87 @@ class CCodeGenerator(oosListener):
             f"{c_name}"
             f"({', '.join(call_arguments)})"
         )
+    
+    def generate_inherited_prototypes(self, class_name):
+        available_methods = self.collect_inherited_methods(
+            class_name
+        )
+
+        own_methods = self.class_method_contexts.get(
+            class_name, {}
+        )
+
+        for signature, method_ctx in available_methods.items():
+            if signature in own_methods:
+                continue
+
+            method_name, parameter_types = signature
+
+            return_type = method_ctx.return_type().getText()
+
+            if return_type == "-":
+                return_type = "void"
+
+            c_name = self.inherited_method_c_name(
+                class_name,
+                method_name,
+                parameter_types
+            )
+
+            parameters = [f"{class_name} *self"]
+
+            parlist = method_ctx.parameters().parlist()
+
+            for type_ctx, id_ctx in zip(
+                parlist.types(),
+                parlist.ID()
+            ):
+                type_name = type_ctx.getText()
+                parameter_name = id_ctx.getText()
+
+                if type_name in self.class_names:
+                    parameters.append(
+                        f"{type_name} *{parameter_name}"
+                    )
+                else:
+                    parameters.append(
+                        f"{type_name} {parameter_name}"
+                    )
+
+            self.output.append(
+                f"{return_type} {c_name}"
+                f"({', '.join(parameters)});"
+            )
+
+        self.output.append("")    
+        
+    def inherited_method_c_name(
+        self, class_name, method_name, parameter_types
+    ):
+        suffix = "_".join(
+            f"{len(t)}_{t}"
+            for t in parameter_types
+        ) or "0"
+
+        return f"{class_name}_{method_name}__inh_{suffix}"
+
+    def collect_inherited_methods(self, class_name):
+        methods = {}
+
+        for parent in self.class_parents.get(class_name, []):
+            parent_methods = self.collect_inherited_methods(parent)
+
+            for signature, method_ctx in parent_methods.items():
+                if signature not in methods:
+                    methods[signature] = method_ctx
+
+        own_methods = self.class_method_contexts.get(
+            class_name, {}
+        )
+
+        methods.update(own_methods)
+
+        return methods
 
     def get_code(self):
         return "\n".join(self.output)
