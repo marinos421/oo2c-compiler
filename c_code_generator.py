@@ -297,7 +297,8 @@ class CCodeGenerator(oosListener):
         return_type = ctx.return_type().getText()
         if return_type == "-":
             return_type = "void"
-
+            
+        self.current_return_type = return_type
         parameters = [f"{self.current_class} *self"]
         parlist = ctx.parameters().parlist()
         self.local_types = {
@@ -472,9 +473,27 @@ class CCodeGenerator(oosListener):
         if ctx.return_stat() is not None:
             return_ctx = ctx.return_stat()
 
-            # Return the entire object by value.
             if return_ctx.getText() == "returnself":
-                return f"{prefix}return *self;"
+                return_type = self.current_return_type
+
+                # Return an object of the same class.
+                if return_type == self.current_class:
+                    return f"{prefix}return *self;"
+
+                # Return the parent-class portion of an object.
+                fields = self.class_fields.get(return_type, [])
+
+                initializers = [
+                    f".{field_name} = self->{field_name}"
+                    for _, field_name in fields
+                ]
+
+                initializer = ", ".join(initializers) or "0"
+
+                return (
+                    f"{prefix}return "
+                    f"({return_type}){{{initializer}}};"
+                )
 
             # Normal return expression.
             expression = return_ctx.expression()

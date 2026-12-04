@@ -1,0 +1,14 @@
+class Counter:
+    int value;;
+
+    def __init__(self): Counter
+        self.value = 0
+    ;;
+
+class Main:
+    def main(self): -
+        Counter c;;
+
+        c = Counter();
+        input c
+    ;;

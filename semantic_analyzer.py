@@ -564,6 +564,48 @@ class SemanticAnalyzer(oosListener):
                     f"Print requires an int expression, "
                     f"got '{expression_type}'"
                 )
+    
+    def enterInput_stat(self, ctx):
+        target = ctx.assign_target()
+
+        identifiers = [
+            identifier.getText()
+            for identifier in target.ID()
+        ]
+
+        symbol = None
+
+        if target.getChild(0).getText() == "self":
+            symbol = self.resolve_field_symbol(
+                self.current_class,
+                identifiers[0]
+            )
+
+        elif len(identifiers) == 2:
+            object_symbol = self.current_scope.resolve(
+                identifiers[0]
+            )
+
+            if object_symbol is not None:
+                symbol = self.resolve_field_symbol(
+                    object_symbol.type_name,
+                    identifiers[1]
+                )
+
+        else:
+            symbol = self.current_scope.resolve(
+                identifiers[0]
+            )
+
+        if symbol is None:
+            return
+
+        if symbol.type_name != "int":
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Input requires an int variable, "
+                f"got '{symbol.type_name}'"
+            )
 
     def enterBoolfactor(self, ctx):
         if ctx.rel_oper() is None:
@@ -647,12 +689,18 @@ class SemanticAnalyzer(oosListener):
 
 
     def enterReturn_stat(self, ctx):
-        # The current scope belongs to the enclosing method.
         method_scope = self.current_scope
 
-        # Constructor and main return checks
-        # will be handled separately.
-        if method_scope.name in ("__init__", "main"):
+        # Main cannot return a value.
+        if method_scope.name == "main":
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Main method cannot return a value"
+            )
+            return
+
+        # Constructors are handled separately.
+        if method_scope.name == "__init__":
             return
 
         class_scope = method_scope.parent
@@ -670,15 +718,28 @@ class SemanticAnalyzer(oosListener):
         if method_symbol.kind != "method":
             return
 
-        expected_type = self.collector.method_return_types.get(id(method_scope), method_symbol.type_name)
+        expected_type = (
+            self.collector.method_return_types.get(
+                id(method_scope),
+                method_symbol.type_name
+            )
+        )
 
-        # Void-like methods are handled separately.
+        # Void methods cannot return values.
         if expected_type == "-":
+            self.errors.append(
+                f"Semantic error at line {ctx.start.line}: "
+                f"Void method cannot return a value"
+            )
             return
 
-        actual_type = self.get_expression_type(
-            ctx.expression()
-        )
+        # Determine the actual return type.
+        if ctx.getText() == "returnself":
+            actual_type = self.current_class
+        else:
+            actual_type = self.get_expression_type(
+                ctx.expression()
+            )
 
         # Unknown expression types are checked elsewhere.
         if actual_type is None:

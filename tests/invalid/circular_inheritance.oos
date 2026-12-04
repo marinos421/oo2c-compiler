@@ -1,0 +1,14 @@
+class A(B):
+    def __init__(self): A
+        print 10
+    ;;
+
+class B(A):
+    def __init__(self): B
+        print 20
+    ;;
+
+class Main:
+    def main(self): -
+        print 10
+    ;;

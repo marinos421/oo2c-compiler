@@ -12,6 +12,9 @@ TIMEOUT = 15
 
 
 E2E_EXPECTED_OUTPUTS = {
+    "inherited_return_self.oos": [
+        5, 5
+    ],
     "multiple_print_expressions.oos": [
         10, 20, 30, 30, 14, 20, 40
     ],

@@ -66,12 +66,15 @@ def main():
         return 1
 
     analyzer = SemanticAnalyzer(collector)
-    walker.walk(analyzer, tree)
+
+    # Stop before semantic analysis if inheritance is invalid.
     if analyzer.errors:
         for error in analyzer.errors:
             print(error, file=sys.stderr)
+
         return 1
 
+    walker.walk(analyzer, tree)
     generator = CCodeGenerator(analyzer)
     try:
         walker.walk(generator, tree)
