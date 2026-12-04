@@ -1,0 +1,26 @@
+class Counter:
+    int value;;
+
+    def __init__(self, int value): Counter
+        self.value = value
+    ;;
+
+    def getValue(self): int
+        return self.value
+    ;;
+
+    def increase(self, int amount): Counter
+        self.value = self.value + amount;
+        return self
+    ;;
+
+class Main:
+    def main(self): -
+        Counter a, b;;
+
+        a = Counter(10);
+        b = a.increase(5);
+
+        print a.getValue();
+        print b.getValue()
+    ;;

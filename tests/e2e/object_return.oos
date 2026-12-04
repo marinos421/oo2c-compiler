@@ -1,0 +1,34 @@
+class Counter:
+    int value;;
+
+    def __init__(self, int value): Counter
+        self.value = value
+    ;;
+
+    def getValue(self): int
+        return self.value
+    ;;
+
+class Factory:
+    def __init__(self): Factory
+        print 0
+    ;;
+
+    def createCounter(self, int value): Counter
+        Counter c;;
+
+        c = Counter(value);
+        return c
+    ;;
+
+class Main:
+    def main(self): -
+        Factory f;
+        Counter c;;
+
+        f = Factory();
+
+        c = f.createCounter(25);
+
+        print c.getValue()
+    ;;

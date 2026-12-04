@@ -1,0 +1,39 @@
+class Counter:
+    int value;;
+
+    def __init__(self, int value): Counter
+        self.value = value
+    ;;
+
+    def getValue(self): int
+        return self.value
+    ;;
+
+class Calculator:
+    def __init__(self): Calculator
+        print 0
+    ;;
+
+    def addCounters(self, Counter a, Counter b): int
+        return a.getValue() + b.getValue()
+    ;;
+
+    def updateCounter(self, Counter c, int value): -
+        c.value = value
+    ;;
+
+class Main:
+    def main(self): -
+        Counter a, b;
+        Calculator calc;;
+
+        a = Counter(10);
+        b = Counter(20);
+        calc = Calculator();
+
+        print calc.addCounters(a,b);
+
+        calc.updateCounter(a,50);
+
+        print a.getValue()
+    ;;

@@ -470,7 +470,14 @@ class CCodeGenerator(oosListener):
 
         # return
         if ctx.return_stat() is not None:
-            expression = ctx.return_stat().expression()
+            return_ctx = ctx.return_stat()
+
+            # Return the entire object by value.
+            if return_ctx.getText() == "returnself":
+                return f"{prefix}return *self;"
+
+            # Normal return expression.
+            expression = return_ctx.expression()
 
             return (
                 f"{prefix}return "

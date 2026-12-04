@@ -12,6 +12,21 @@ TIMEOUT = 15
 
 
 E2E_EXPECTED_OUTPUTS = {
+    "multiple_print_expressions.oos": [
+        10, 20, 30, 30, 14, 20, 40
+    ],
+    "input_statement.oos": [
+        10, 25, 35
+    ],
+    "return_self.oos": [
+        15, 15
+    ],
+    "object_return.oos": [
+        0, 25
+    ],
+    "object_parameters.oos": [
+        0, 30, 50
+    ],
     "composition.oos": [
         100, 150
     ],
@@ -35,13 +50,18 @@ E2E_EXPECTED_OUTPUTS = {
     ],
 }
 
+E2E_INPUTS = {
+    "input_statement.oos": "10\n25\n",
+}
 
-def run_command(command):
+
+def run_command(command, input_data=""):
     return subprocess.run(
         command,
         cwd=PROJECT_ROOT,
         capture_output=True,
         text=True,
+        input=input_data,
         timeout=TIMEOUT,
     )
 
@@ -167,9 +187,15 @@ def run_e2e_test(source_file, expected_output):
                 )
 
             # Step 3: Execute program.
-            execution = run_command([
-                str(executable)
-            ])
+            input_data = E2E_INPUTS.get(
+                source_file.name,
+                ""
+            )
+
+            execution = run_command(
+                [str(executable)],
+                input_data=input_data
+            )
 
             if execution.returncode != 0:
                 return report(

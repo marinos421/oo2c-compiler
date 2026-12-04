@@ -1,0 +1,29 @@
+class Counter:
+    int value;;
+
+    def __init__(self): Counter
+        self.value = 0
+    ;;
+
+    def readValue(self): -
+        input self.value
+    ;;
+
+    def getValue(self): int
+        return self.value
+    ;;
+
+class Main:
+    def main(self): -
+        Counter c;
+        int x;;
+
+        c = Counter();
+
+        input x;
+        c.readValue();
+
+        print x;
+        print c.getValue();
+        print x + c.getValue()
+    ;;
